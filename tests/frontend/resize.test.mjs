@@ -82,3 +82,48 @@ test("revealing optional jailbreak textarea grows node; hiding restores it",()=>
   assert.equal(node.size[1],880);
   assert.equal(controller.observedHeight("jailbreak",170),false);
 });
+
+
+test("connected prompt removes its label and textarea height; disconnect restores it",()=>{
+  const node=makeNode();
+  controller=createTextareaResizeController(node);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT);
+  assert.equal(controller.setPromptVisible(false),true);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT-96-42);
+  assert.equal(node.size[1],880-96-42);
+  assert.equal(node.properties.enhancedLLMPromptCompact,true);
+  assert.equal(controller.setPromptVisible(false),false);
+  assert.equal(node.size[1],742);
+  assert.equal(controller.setPromptVisible(true),true);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT);
+  assert.equal(node.size[1],880);
+  assert.equal(node.properties.enhancedLLMPromptCompact,false);
+});
+
+test("saved compact prompt layout isn't shrunk repeatedly on graph reload",()=>{
+  const node=makeNode();
+  node.size[1]=742;
+  controller=createTextareaResizeController(node);
+  controller.restore({},false,true);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT-138);
+  assert.equal(controller.setPromptVisible(false),false);
+  assert.equal(node.size[1],742);
+  assert.equal(node.changes.length,0);
+  controller.setPromptVisible(true);
+  assert.equal(node.size[1],880);
+  assert.equal(node.properties.enhancedLLMPromptCompact,false);
+});
+
+test("hidden prompt keeps its persisted textarea height without counting it",()=>{
+  const node=makeNode();
+  controller=createTextareaResizeController(node);
+  controller.restore({prompt:240,enhanced:130},false,false);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT+144+14);
+  controller.setPromptVisible(false);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT-138+14);
+  assert.equal(controller.observedHeight("prompt",0),false);
+  assert.equal(controller.size("prompt"),240);
+  controller.setPromptVisible(true);
+  assert.equal(controller.size("prompt"),240);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT+144+14);
+});

@@ -115,3 +115,21 @@ test("Save and Save As open a name popup instead of an inline name widget",()=>{
   assert.match(css,/\.eml-name-dialog::backdrop/);
   assert.match(css,/\.eml-name-actions/);
 });
+
+
+test("hidden connected prompt releases height without clipping native widgets",()=>{
+  assert.match(ui,/resize\.setPromptVisible\(!connected\)/);
+  assert.match(ui,/PROMPT_COMPACT_PROPERTY/);
+  assert.match(ui,/restoreTextareaHeights\(\);\s*refreshPromptSource\(\)/);
+  assert.doesNotMatch(ui,/requiredHeight\+12,920/);
+  assert.doesNotMatch(ui,/node\.arrange\s*=/);
+  assert.doesNotMatch(ui,/slot\.pos\s*=/);
+});
+
+test("all textarea widths stay inside the DOM widget and only resize vertically",()=>{
+  assert.match(css,/\.eml-panel > \* \{ flex-shrink: 0; min-width: 0; max-width: 100%; \}/);
+  assert.match(css,/\.eml-panel textarea,/);
+  assert.match(css,/\.eml-panel details \{ width: 100%; \}/);
+  assert.match(css,/resize: vertical !important/);
+  assert.match(css,/max-width: 100%/);
+});

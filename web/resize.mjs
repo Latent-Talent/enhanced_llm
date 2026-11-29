@@ -8,6 +8,10 @@ export const TEXTAREA_HEIGHTS = Object.freeze({
 });
 export const BASE_PANEL_HEIGHT = 640;
 export const HEIGHT_PROPERTY = "enhancedLLMTextHeights";
+// Stored alongside the node size, so reconnecting a saved workflow cannot
+// subtract the hidden field's height again on every reload.
+export const PROMPT_COMPACT_PROPERTY = "enhancedLLMPromptCompact";
+export const PROMPT_ROW_OVERHEAD = 42; // label + two panel row gaps
 
 function normalizeHeight(value, fallback) {
   const size = Number(value);
@@ -20,10 +24,12 @@ export function createTextareaResizeController(node) {
   const sizes = {...TEXTAREA_HEIGHTS};
   const observed = new Set();
   let jailbreakVisible = false;
+  let promptVisible = true;
 
-  function restore(saved, showJailbreak = false) {
+  function restore(saved, showJailbreak = false, promptWasCompact = false) {
     observed.clear();
     jailbreakVisible = !!showJailbreak;
+    promptVisible = !promptWasCompact;
     for (const [key, fallback] of Object.entries(TEXTAREA_HEIGHTS)) {
       sizes[key] = normalizeHeight(saved?.[key], fallback);
     }
@@ -32,10 +38,35 @@ export function createTextareaResizeController(node) {
   function minHeight() {
     const additional = Object.entries(TEXTAREA_HEIGHTS).reduce(
       (total, [key, baseline]) => total +
-        (key === "jailbreak" ? (jailbreakVisible ? sizes[key] + 8 : 0) : sizes[key] - baseline),
+        (key === "prompt"
+          ? (promptVisible ? sizes[key] - baseline : -baseline - PROMPT_ROW_OVERHEAD)
+          : key === "jailbreak"
+            ? (jailbreakVisible ? sizes[key] + 8 : 0)
+            : sizes[key] - baseline),
       0
     );
     return Math.max(460, Math.ceil(BASE_PANEL_HEIGHT + additional));
+  }
+
+  function setPromptVisible(visible) {
+    visible = !!visible;
+    if (promptVisible === visible) return false;
+    const beforeMin = minHeight();
+    promptVisible = visible;
+    const delta = minHeight() - beforeMin;
+
+    if (!node.properties) node.properties = {};
+    node.properties[PROMPT_COMPACT_PROPERTY] = !visible;
+
+    // A connected input removes the label and textarea from the actual DOM.
+    // Adjust the existing node height by exactly that amount, preserving any
+    // extra height the user set manually, and restore it on disconnect.
+    const width = Number(node.size?.[0]) || 565;
+    const before = Number(node.size?.[1]) || 880;
+    const required = Number(node.computeSize?.()?.[1]) || 0;
+    node.setSize?.([width, Math.max(required, before + delta)]);
+    node.setDirtyCanvas?.(true, true);
+    return true;
   }
 
   function setJailbreakVisible(visible) {
@@ -54,7 +85,9 @@ export function createTextareaResizeController(node) {
   }
 
   function observedHeight(key, height) {
-    if (!(key in TEXTAREA_HEIGHTS) || (key === "jailbreak" && !jailbreakVisible)) return false;
+    if (!(key in TEXTAREA_HEIGHTS) ||
+        (key === "jailbreak" && !jailbreakVisible) ||
+        (key === "prompt" && !promptVisible)) return false;
     const next = normalizeHeight(height, sizes[key]);
     const previous = sizes[key];
     sizes[key] = next;
@@ -91,6 +124,7 @@ export function createTextareaResizeController(node) {
     minHeight,
     observedHeight,
     setJailbreakVisible,
+    setPromptVisible,
     size: key => sizes[key],
   };
 }

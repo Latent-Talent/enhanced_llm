@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 import { MODES, nextIndex } from "./cycle.mjs";
 import { summarizeBatch, buttonLabel } from "./progress.mjs";
 import { SAMPLING_PRESETS, applySamplingPreset, matchingSamplingPreset } from "./sampling.mjs";
-import { createTextareaResizeController, HEIGHT_PROPERTY, TEXTAREA_HEIGHTS } from "./resize.mjs";
+import { createTextareaResizeController, HEIGHT_PROPERTY, PROMPT_COMPACT_PROPERTY, TEXTAREA_HEIGHTS } from "./resize.mjs";
 import { promptInputSlots, usesPromptInput, canEnhancePrompt } from "./prompt_source.mjs";
 import { openNameDialog } from "./name_dialog.mjs";
 import { DEFAULT_PRESETS, isDefaultPreset, getPreset, validateUserPresets } from "./presets.mjs";
@@ -110,10 +110,17 @@ function attach(node) {
     // itself remains fully ComfyUI-managed below the audio inputs.
     at("prompt-source").hidden=connected;
     at("prompt").hidden=connected;
+    // Keep the *node height* consistent with the hidden field. This uses only
+    // node.setSize, never native socket coordinates or arrange overrides.
+    resize.setPromptVisible(!connected);
     node.setDirtyCanvas?.(true,true);
   }
   function restoreTextareaHeights() {
-    resize.restore(node.properties?.[HEIGHT_PROPERTY],at("jailbreak-group").open);
+    resize.restore(
+      node.properties?.[HEIGHT_PROPERTY],
+      at("jailbreak-group").open,
+      node.properties?.[PROMPT_COMPACT_PROPERTY] === true
+    );
     for (const key of Object.keys(TEXTAREA_HEIGHTS)) {
       const input=field(root,key);
       if(input)input.style.height=resize.size(key)+"px";
@@ -535,7 +542,6 @@ function attach(node) {
       // Widgets are restored after nodeCreated when loading a workflow.
       state=parseState(get(node,"prompt_sets_json"));
       at("prompt").value=String(get(node,"prompt")||"");
-      refreshPromptSource();
       at("cycle").value=String(get(node,"prompt_cycle")||"fixed");
       at("run-each").checked=Boolean(get(node,"queue_run_for_each"));
       renderSets();renderPresets();renderSamplingPresets();
@@ -547,6 +553,7 @@ function attach(node) {
       at("jailbreak-group").open=isExpanded==null
         ? Boolean(at("jailbreak").value) : Boolean(isExpanded);
       restoreTextareaHeights();
+      refreshPromptSource();
     },
     executed(result){
       const records=result?.enhanced_llm;
@@ -602,7 +609,7 @@ function attach(node) {
   const requiredHeight=Number(node.computeSize?.()?.[1])||0;
   node.setSize?.([
     Math.max(node.size?.[0]||0,565),
-    Math.max(node.size?.[1]||0,requiredHeight+12,920)
+    Math.max(node.size?.[1]||0,requiredHeight+12)
   ]);
   if(typeof ResizeObserver!=="undefined"){
     textareaObserver=new ResizeObserver(entries=>{

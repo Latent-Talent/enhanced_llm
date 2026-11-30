@@ -82,3 +82,53 @@ test("revealing optional jailbreak textarea grows node; hiding restores it",()=>
   assert.equal(node.size[1],880);
   assert.equal(controller.observedHeight("jailbreak",170),false);
 });
+
+
+test("connecting removes prompt height once and disconnect restores it",()=>{
+  const node=makeNode();
+  controller=createTextareaResizeController(node);
+  controller.setPromptVisible(false);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT-96-40);
+  assert.equal(controller.syncPromptConnection(true),true);
+  assert.equal(node.size[1],744);
+  assert.equal(node.properties.enhancedLLMPromptCompact,true);
+  assert.equal(node.properties.enhancedLLMPromptCompactPixels,136);
+  assert.equal(controller.syncPromptConnection(true),false);
+  assert.equal(node.size[1],744);
+  controller.setPromptVisible(true);
+  assert.equal(controller.syncPromptConnection(false),true);
+  assert.equal(node.size[1],880);
+  assert.equal(controller.minHeight(),BASE_PANEL_HEIGHT);
+});
+
+test("saved compact layout never shrinks again on reload",()=>{
+  const node=makeNode();
+  node.size[1]=744;
+  node.properties.enhancedLLMPromptCompact=true;
+  node.properties.enhancedLLMPromptCompactPixels=136;
+  controller=createTextareaResizeController(node);
+  controller.restore({prompt:96});
+  controller.setPromptVisible(false);
+  assert.equal(controller.syncPromptConnection(true),false);
+  assert.equal(node.changes.length,0);
+  controller.setPromptVisible(true);
+  assert.equal(controller.syncPromptConnection(false),true);
+  assert.equal(node.size[1],880);
+});
+
+test("a hidden prompt does not overwrite its saved height",()=>{
+  const node=makeNode();
+  node.size[1]=1100;
+  controller=createTextareaResizeController(node);
+  controller.restore({prompt:220,enhanced:180});
+  controller.setPromptVisible(false);
+  assert.equal(controller.observedHeight("prompt",0),false);
+  assert.equal(controller.size("prompt"),220);
+  controller.syncPromptConnection(true);
+  assert.equal(node.size[1],840);
+  node.size[1]=875; // user resized while prompt connected
+  controller.setPromptVisible(true);
+  controller.syncPromptConnection(false);
+  assert.equal(node.size[1],1135);
+  assert.equal(controller.size("prompt"),220);
+});

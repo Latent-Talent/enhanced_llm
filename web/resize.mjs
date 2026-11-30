@@ -8,6 +8,9 @@ export const TEXTAREA_HEIGHTS = Object.freeze({
 });
 export const BASE_PANEL_HEIGHT = 640;
 export const HEIGHT_PROPERTY = "enhancedLLMTextHeights";
+export const PROMPT_COMPACT_PROPERTY = "enhancedLLMPromptCompact";
+export const PROMPT_COMPACT_PIXELS_PROPERTY = "enhancedLLMPromptCompactPixels";
+const PROMPT_LABEL_SPACE = 40; // prompt label plus two 6px panel gaps
 
 function normalizeHeight(value, fallback) {
   const size = Number(value);
@@ -20,6 +23,7 @@ export function createTextareaResizeController(node) {
   const sizes = {...TEXTAREA_HEIGHTS};
   const observed = new Set();
   let jailbreakVisible = false;
+  let promptVisible = true;
 
   function restore(saved, showJailbreak = false) {
     observed.clear();
@@ -32,10 +36,52 @@ export function createTextareaResizeController(node) {
   function minHeight() {
     const additional = Object.entries(TEXTAREA_HEIGHTS).reduce(
       (total, [key, baseline]) => total +
-        (key === "jailbreak" ? (jailbreakVisible ? sizes[key] + 8 : 0) : sizes[key] - baseline),
+        (key === "prompt"
+          ? (promptVisible ? sizes[key] - baseline : -baseline - PROMPT_LABEL_SPACE)
+          : key === "jailbreak"
+            ? (jailbreakVisible ? sizes[key] + 8 : 0)
+            : sizes[key] - baseline),
       0
     );
     return Math.max(460, Math.ceil(BASE_PANEL_HEIGHT + additional));
+  }
+
+  // Only update the DOM widget's requested height. Do not resize the node
+  // while ComfyUI is mounting or configuring its DOM widget.
+  function setPromptVisible(visible) {
+    const next=!!visible;
+    if(promptVisible===next)return false;
+    promptVisible=next;
+    observed.delete("prompt");
+    return true;
+  }
+
+  // Call only after the node's DOM widget exists and a rendering frame has
+  // passed. The exact removed height is serialized, preventing repeated
+  // shrinking of loaded connected workflows.
+  function syncPromptConnection(connected) {
+    const compact=Boolean(node.properties?.[PROMPT_COMPACT_PROPERTY]);
+    if(compact===!!connected)return false;
+    if(!node.properties)node.properties={};
+    const width=Number(node.size?.[0])||565;
+    const height=Number(node.size?.[1])||880;
+    if(connected){
+      const requested=sizes.prompt+PROMPT_LABEL_SPACE;
+      const required=Number(node.computeSize?.()?.[1])||0;
+      const target=Math.max(height>required?required:height,height-requested);
+      const removed=Math.max(0,height-target);
+      if(removed>=0.5)node.setSize?.([width,target]);
+      node.properties[PROMPT_COMPACT_PIXELS_PROPERTY]=removed;
+      node.properties[PROMPT_COMPACT_PROPERTY]=true;
+    }else{
+      const saved=Number(node.properties[PROMPT_COMPACT_PIXELS_PROPERTY]);
+      const amount=Number.isFinite(saved)?Math.max(0,saved):0;
+      if(amount>=0.5)node.setSize?.([width,height+amount]);
+      node.properties[PROMPT_COMPACT_PIXELS_PROPERTY]=0;
+      node.properties[PROMPT_COMPACT_PROPERTY]=false;
+    }
+    node.setDirtyCanvas?.(true,true);
+    return true;
   }
 
   function setJailbreakVisible(visible) {
@@ -54,7 +100,9 @@ export function createTextareaResizeController(node) {
   }
 
   function observedHeight(key, height) {
-    if (!(key in TEXTAREA_HEIGHTS) || (key === "jailbreak" && !jailbreakVisible)) return false;
+    if (!(key in TEXTAREA_HEIGHTS) ||
+        (key === "jailbreak" && !jailbreakVisible) ||
+        (key === "prompt" && !promptVisible)) return false;
     const next = normalizeHeight(height, sizes[key]);
     const previous = sizes[key];
     sizes[key] = next;
@@ -91,6 +139,8 @@ export function createTextareaResizeController(node) {
     minHeight,
     observedHeight,
     setJailbreakVisible,
+    setPromptVisible,
+    syncPromptConnection,
     size: key => sizes[key],
   };
 }

@@ -128,8 +128,8 @@ test("connected prompt height adjustment is deferred until the DOM widget is mou
   assert.doesNotMatch(ui,/slot\.pos\s*=/);
 });
 
-test("textareas are bounded by the node panel and remain vertically resizable",()=>{
-  assert.match(css,/overflow-x:\s*clip/);
+test("textareas are bounded without clipping dropdown menus",()=>{
+  assert.match(css,/overflow:\s*visible/);
   assert.match(css,/\.eml-panel details \{ box-sizing: border-box; width: 100%; \}/);
   assert.match(css,/max-width:\s*100%/);
   assert.match(css,/resize:\s*vertical/);

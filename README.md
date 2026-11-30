@@ -165,3 +165,7 @@ Clicking **Save** for a prompt set or **Save As** for an enhancement preset open
 ### Connected prompt layout and textarea containment
 
 Connecting a STRING source to the Prompt socket hides the local Prompt field and schedules a one-time reduction of the node's unused height, after the DOM widget has mounted. The exact reduction is saved on the node, so reloading the workflow will not shrink it again and disconnecting the source reverses it. The previous initial height and ComfyUI's own node layout methods are unchanged. Textareas are bounded to the available panel width and horizontal overflow is clipped without horizontal scrollbars.
+
+### Preset menus and custom-panel overflow
+
+The custom panel no longer clips horizontal overflow: clipping could obstruct native enhancement-preset and LLM-sampling selectors. Width constraints remain on textareas and details sections, so those fields stay inside the node without restricting select popup rendering.

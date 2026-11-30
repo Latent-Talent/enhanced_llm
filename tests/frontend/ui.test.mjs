@@ -135,3 +135,16 @@ test("textareas are bounded by the node panel and remain vertically resizable",(
   assert.match(css,/resize:\s*vertical/);
   assert.doesNotMatch(css,/resize:\s*vertical !important/);
 });
+
+
+test("enhancement and sampling preset selectors remain accessible outside the panel bounds",()=>{
+  assert.match(ui,/data-eml="presets" aria-label="Enhancement Preset"/);
+  assert.match(ui,/data-eml="sampling-preset" aria-label="LLM Sampling Preset"/);
+  assert.match(ui,/at\("presets"\)\.onchange=\(\)=>selectPreset/);
+  assert.match(ui,/at\("sampling-preset"\)\.onchange=\(\)=>/);
+  assert.match(ui,/renderSets\(\);renderPresets\(\);renderSamplingPresets\(\)/);
+  assert.match(css,/overflow:\s*visible/);
+  assert.doesNotMatch(css,/overflow-x:\s*clip/);
+  assert.doesNotMatch(css,/overflow:\s*hidden/);
+  assert.match(css,/\.eml-panel textarea,\s*\.eml-panel details \{ max-width: 100%; \}/);
+});

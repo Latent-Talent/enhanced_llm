@@ -23,7 +23,7 @@ test("resizing a textarea drives its node's layout, and is cleaned up",()=>{
   assert.match(ui, /createTextareaResizeController\(node\)/);
   assert.match(ui, /new ResizeObserver\(entries/);
   assert.match(ui, /resize\.observedHeight\(key,entry\.target\.offsetHeight\)/);
-  assert.match(ui, /getMinHeight:\(\)=>resize\.minHeight\(\)\+60/);
+  assert.match(ui, /getMinHeight:\(\)=>resize\.minHeight\(\)\+116/);
   assert.match(ui, /textareaObserver\?\.disconnect\(\)/);
   assert.match(css, /resize:\s*vertical/);
 });
@@ -148,4 +148,30 @@ test("enhancement and sampling preset selectors remain accessible outside the pa
   assert.doesNotMatch(css,/overflow-x:\s*clip/);
   assert.doesNotMatch(css,/overflow:\s*hidden/);
   assert.match(css,/\.eml-panel textarea,\s*\.eml-panel details \{ max-width: 100%; \}/);
+});
+
+
+test("a single native seed has fixed, increment, decrement, randomize UI controls",()=>{
+  assert.match(ui,/createLLMSeedController\(node\)/);
+  assert.match(ui,/data-eml="seed-value"/);
+  assert.match(ui,/data-eml="seed-mode"/);
+  assert.match(ui,/data-eml="seed-random"/);
+  for(const mode of ["fixed","increment","decrement","randomize"])
+    assert.match(ui,new RegExp('<option value="'+mode+'">'));
+  assert.match(ui,/llmSeed\.setSeed\(at\("seed-value"\)\.value\)/);
+  assert.match(ui,/llmSeed\.setMode\(at\("seed-mode"\)\.value\)/);
+  assert.match(ui,/llmSeed\.newRandomSeed\(\)/);
+  assert.match(ui,/at\("seed-value"\)\.disabled=!available/);
+  assert.match(ui,/at\("seed-mode"\)\.disabled=!available/);
+  assert.match(ui,/at\("seed-random"\)\.disabled=!available/);
+  assert.match(css,/\.eml-seed-row/);
+});
+
+test("partial enhancements advance the native seed without LiteGraph layout hooks",()=>{
+  assert.match(ui,/llmSeed\.beforeEnhancement\(\)/);
+  assert.match(ui,/llmSeed\.afterEnhancement\(\)/);
+  assert.match(ui,/dom\.beforeQueued=\(\{isPartialExecution\}=\{\}\)=>\{/);
+  assert.match(ui,/dom\.afterQueued=\(\{isPartialExecution\}=\{\}\)=>\{/);
+  assert.doesNotMatch(ui,/node\.arrange\s*=/);
+  assert.doesNotMatch(ui,/slot\.pos\s*=/);
 });

@@ -212,6 +212,18 @@
 .eml-preset-row button { padding-inline: 7px; }
 .eml-divider { height: 1px; background: #454950; margin: 2px 0 1px; }
 .eml-sampler-row label { flex: 0 0 103px; width: 103px; }
+.eml-seed-row { gap: 6px; }
+.eml-seed-row label { flex: 0 0 73px; width: 73px; }
+.eml-seed-row input[data-eml="seed-value"] { flex: 1 1 120px; width: 0; min-width: 0; }
+.eml-seed-row select[data-eml="seed-mode"] { flex: 0 1 126px; width: 126px; min-width: 0; }
+.eml-seed-row button[data-eml="seed-random"] { flex: 0 0 31px; min-width: 31px; }
+.eml-seed-help {
+  padding: 0 2px 2px;
+  color: #acb5c0;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 .eml-sampler-help {
   padding: 0 2px 2px;
   color: #acb5c0;

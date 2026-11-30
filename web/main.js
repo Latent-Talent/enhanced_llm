@@ -7,6 +7,7 @@ import { SAMPLING_PRESETS, applySamplingPreset, matchingSamplingPreset } from ".
 import { createTextareaResizeController, HEIGHT_PROPERTY, TEXTAREA_HEIGHTS } from "./resize.mjs?rev=20261130-preset-bootstrap";
 import { promptInputSlots, usesPromptInput, canEnhancePrompt } from "./prompt_source.mjs";
 import { openNameDialog } from "./name_dialog.mjs";
+import { createLLMSeedController, MAX_SEED } from "./llm_seed.mjs";
 import { DEFAULT_PRESETS, isDefaultPreset, getPreset, validateUserPresets } from "./presets.mjs";
 
 const NODE = "LatentTalentEnhancedGenerateText";
@@ -92,6 +93,7 @@ function attach(node) {
   const root=document.createElement("section");
   root.className="eml-panel";
   const resize=createTextareaResizeController(node);
+  const llmSeed=createLLMSeedController(node);
   let textareaObserver=null;
   let promptSizeFrame=null;
   let panelDestroyed=false;
@@ -159,6 +161,12 @@ function attach(node) {
     '<div class="eml-divider"></div>',
     '<div class="eml-row eml-setting eml-sampler-row"><label>LLM Sampling</label><select data-eml="sampling-preset" aria-label="LLM Sampling Preset"></select></div>',
     '<div class="eml-sampler-help" data-eml="sampler-help" aria-live="polite"></div>',
+    '<div class="eml-row eml-setting eml-seed-row"><label>LLM Seed</label>',
+    '<input data-eml="seed-value" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="LLM Seed" title="Exact seed: 0 through '+MAX_SEED+'">',
+    '<select data-eml="seed-mode" aria-label="LLM Seed Mode">',
+    '<option value="fixed">Fixed</option><option value="increment">Increment</option><option value="decrement">Decrement</option><option value="randomize">Randomize</option></select>',
+    '<button data-eml="seed-random" title="Generate a new random LLM seed" aria-label="New random LLM seed">↻</button></div>',
+    '<div class="eml-seed-help" data-eml="seed-help" aria-live="polite"></div>',
     '<div class="eml-status" data-eml="status" role="alert" aria-live="polite" hidden></div>'
   ].join("");
   const at=id=>field(root,id);
@@ -280,6 +288,45 @@ function attach(node) {
     }
     syncSamplingPreset();
   }
+  // One UI editor for the existing native sampling_mode.seed widget.
+  function refreshLLMSeed(){
+    const s=llmSeed.initialize();
+    const available=s.available&&!s.linked;
+    at("seed-value").disabled=!available;
+    at("seed-mode").disabled=!available;
+    at("seed-random").disabled=!available;
+    at("seed-value").value=s.value===null?"":String(s.value);
+    at("seed-mode").value=s.mode;
+    at("seed-help").textContent=s.linked
+      ?"Controlled by an upstream seed input; local controls are disabled."
+      :!s.available
+        ?"Enable native Sampling Mode to use the LLM seed."
+        :s.value===null
+          ?"Native seed is outside 0–"+MAX_SEED+". Enter an exact integer."
+          :s.lastUsed!==null
+            ?"Last queued seed: "+s.lastUsed+". "+(s.mode==="increment"||s.mode==="decrement"?"Next seed: "+s.value+".":"")
+            :"Fixed repeats a seed; Randomize selects a new seed before each enhancement.";
+  }
+  at("seed-mode").onchange=()=>{
+    try{llmSeed.setMode(at("seed-mode").value);status("");}
+    catch(err){status("LLM seed mode: "+err.message);}
+    refreshLLMSeed();
+  };
+  at("seed-value").onchange=()=>{
+    try{
+      if(!llmSeed.setSeed(at("seed-value").value))
+        throw new Error("Enable Sampling Mode and disconnect any external seed source.");
+      status("");
+    }catch(err){status("LLM seed: "+err.message);}
+    refreshLLMSeed();
+  };
+  at("seed-random").onclick=()=>{
+    try{llmSeed.newRandomSeed();status("");}
+    catch(err){status("LLM seed: "+err.message);}
+    refreshLLMSeed();
+  };
+  at("seed-value").onfocus=refreshLLMSeed;
+  at("seed-mode").onpointerdown=refreshLLMSeed;
   at("sampling-preset").onpointerdown=syncSamplingPreset;
   at("sampling-preset").onchange=()=>{
     const id=at("sampling-preset").value;
@@ -296,6 +343,7 @@ function attach(node) {
         : " Seed, thinking, MTP and template unchanged.";
       at("sampler-help").textContent=outcome.preset.description+suffix;
       at("sampling-preset").value=outcome.matched?id:"custom";
+      refreshLLMSeed();
       // DynamicCombo may have created child controls while applying the preset.
       const required=Number(node.computeSize?.()?.[1])||0;
       if(required>Number(node.size?.[1]||0)){
@@ -557,6 +605,8 @@ function attach(node) {
       at("cycle").value=String(get(node,"prompt_cycle")||"fixed");
       at("run-each").checked=Boolean(get(node,"queue_run_for_each"));
       renderSets();
+      // Seed controls must never prevent enhancement/sampling preset initialization.
+      try{refreshLLMSeed();}catch(err){console.warn("[Enhanced LLM] Seed UI",err);}
       const saved=String(get(node,"enhancement_text")||"");
       if(saved)at("instructions").value=saved;
       else selectPreset(get(node,"enhancement_preset_id")||DEFAULT_PRESETS[0].id);
@@ -592,8 +642,8 @@ function attach(node) {
   const dom=node.addDOMWidget("enhanced_llm_panel","div",root,{
     serialize:false,hideOnZoom:false,
     getMinWidth:()=>480,
-    getMinHeight:()=>resize.minHeight()+60,
-    getHeight:()=>resize.minHeight()+60
+    getMinHeight:()=>resize.minHeight()+116,
+    getHeight:()=>resize.minHeight()+116
   });
   dom.serialize=false;
   // Each successful native queue submission consumes one reserved job UUID.
@@ -605,11 +655,17 @@ function attach(node) {
     submittingBatch.current=id;
     set(node,"ui_action","enhance");
     set(node,"enhancement_job_id",id);
+    // Partial execution bypasses normal native seed-advance callbacks.
+    // Write the chosen native seed before ComfyUI serializes this job.
+    llmSeed.beforeEnhancement();
+    refreshLLMSeed();
   };
   dom.afterQueued=({isPartialExecution}={})=>{
     if(!isPartialExecution || !submittingBatch?.current)return;
     submittingBatch.submitted.push(submittingBatch.current);
     submittingBatch.current=null;
+    llmSeed.afterEnhancement();
+    refreshLLMSeed();
   };
   // DOM widget first, followed by ComfyUI's native sampling and MTP controls.
   const index=node.widgets.indexOf(dom);
@@ -651,6 +707,7 @@ function attach(node) {
     const result=prevConnections?.apply(this,args);
     queueMicrotask(()=>{
       refreshPromptSource();
+      refreshLLMSeed();
       schedulePromptSize();
     });
     return result;

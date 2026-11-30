@@ -173,3 +173,33 @@ The custom panel no longer clips horizontal overflow: clipping could obstruct na
 ### Preset initialization compatibility
 
 Enhancement Preset and LLM Sampling options populate first during panel hydration, before Prompt connection layout handling or other controls. The resize module uses a versioned import to avoid stale browser module caches, and optional controller methods cannot prevent the dropdowns from rendering. The lists remain available independently of stored user presets or the size of the node.
+
+
+### LLM generation seed
+
+The **LLM Seed** field edits the native TextGenerateV2
+`sampling_mode.seed` value directly; it does **not** create another backend
+seed input. The native seed widget and its native auto-change control are
+hidden when the custom panel manages them. Converted input sockets remain
+available and override local controls.
+
+The seed mode is saved in the workflow:
+
+- **Fixed** repeats the current seed.
+- **Increment** uses the shown seed and then advances it for the next batch run.
+- **Decrement** uses the shown seed and then decreases it for the next batch run.
+- **Randomize** chooses a new concrete seed before each enhancement run.
+- **↻** generates a new random seed immediately without changing the mode.
+
+The seed field uses exact integers in the JavaScript-safe range
+0 to 9,007,199,254,740,991. Increment/decrement wrap at the endpoints. Secure
+randomness is used where available, with a fallback on plain LAN HTTP.
+The UI retains **Last queued seed** to reproduce a run even when the next
+seed has already advanced. Sampling settings, model, MTP, prompt and inference
+configuration must also match for repeatable output.
+
+Seed advancement occurs only in partial Enhance submissions, *before*
+ComfyUI serializes the prompt (random mode), or *after* a submission
+(increment/decrement). This corrects the partial-execution behavior that
+skips native control-after-generate updates, while leaving ordinary
+pass-through workflow executions and externally connected seeds unchanged.

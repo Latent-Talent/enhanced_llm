@@ -95,6 +95,9 @@ export function createLLMSeedController(node,roll=randomSeed){
   function initialize(){
     if(!getWidget())return state();
     syncNativeControl();
+    // Retain one backend seed but show it through the custom panel.
+    // Hiding the widget doesn't remove a converted input socket.
+    getWidget().hidden=true;
     return state();
   }
 

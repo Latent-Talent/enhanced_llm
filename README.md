@@ -161,3 +161,7 @@ the originating enhancement batch affects this node's button.
 ### Save-name popup
 
 Clicking **Save** for a prompt set or **Save As** for an enhancement preset opens a modal popup for entering a name. The popup focuses and selects any prefilled name, supports Enter to save and Escape or Cancel to dismiss, and shows duplicate-name or storage errors inside the popup without losing the text. It replaces the old inline naming row and leaves ComfyUI node layout unchanged.
+
+### Connected prompt layout and textarea containment
+
+Connecting a STRING source to the Prompt socket hides the local Prompt field and schedules a one-time reduction of the node's unused height, after the DOM widget has mounted. The exact reduction is saved on the node, so reloading the workflow will not shrink it again and disconnecting the source reverses it. The previous initial height and ComfyUI's own node layout methods are unchanged. Textareas are bounded to the available panel width and horizontal overflow is clipped without horizontal scrollbars.

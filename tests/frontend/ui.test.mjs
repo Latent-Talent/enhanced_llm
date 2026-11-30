@@ -115,3 +115,23 @@ test("Save and Save As open a name popup instead of an inline name widget",()=>{
   assert.match(css,/\.eml-name-dialog::backdrop/);
   assert.match(css,/\.eml-name-actions/);
 });
+
+
+test("connected prompt height adjustment is deferred until the DOM widget is mounted",()=>{
+  assert.match(ui,/resize\.setPromptVisible\(!connected\)/);
+  assert.match(ui,/schedulePromptSize\(\)/);
+  assert.match(ui,/requestAnimationFrame\(\(\)=>/);
+  assert.match(ui,/resize\.syncPromptConnection\(usesPromptInput\(node\)\)/);
+  assert.match(ui,/cancelAnimationFrame\(promptSizeFrame\)/);
+  assert.match(ui,/Math\.max\(node\.size\?\.\[1\]\|\|0,requiredHeight\+12,920\)/);
+  assert.doesNotMatch(ui,/node\.arrange\s*=/);
+  assert.doesNotMatch(ui,/slot\.pos\s*=/);
+});
+
+test("textareas are bounded by the node panel and remain vertically resizable",()=>{
+  assert.match(css,/overflow-x:\s*clip/);
+  assert.match(css,/\.eml-panel details \{ box-sizing: border-box; width: 100%; \}/);
+  assert.match(css,/max-width:\s*100%/);
+  assert.match(css,/resize:\s*vertical/);
+  assert.doesNotMatch(css,/resize:\s*vertical !important/);
+});

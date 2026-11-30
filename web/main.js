@@ -92,6 +92,17 @@ function attach(node) {
   root.className="eml-panel";
   const resize=createTextareaResizeController(node);
   let textareaObserver=null;
+  let promptSizeFrame=null;
+  let panelDestroyed=false;
+  const schedulePromptSize=()=>{
+    if(promptSizeFrame!==null||panelDestroyed)return;
+    // Do not change node size during ComfyUI widget attachment or callbacks.
+    // A frame later, apply only one reversible adjustment per connection.
+    promptSizeFrame=requestAnimationFrame(()=>{
+      promptSizeFrame=null;
+      if(!panelDestroyed)resize.syncPromptConnection(usesPromptInput(node));
+    });
+  };
   let statusRefreshTimer=null;
   let activeStatusRefresh=null;
   const nativeQueueChanged=()=>{
@@ -110,6 +121,7 @@ function attach(node) {
     // itself remains fully ComfyUI-managed below the audio inputs.
     at("prompt-source").hidden=connected;
     at("prompt").hidden=connected;
+    resize.setPromptVisible(!connected);
     node.setDirtyCanvas?.(true,true);
   }
   function restoreTextareaHeights() {
@@ -553,6 +565,8 @@ function attach(node) {
       if(Array.isArray(records))for(const item of records)addResult(item);
     },
     destroy(){
+      panelDestroyed=true;
+      if(promptSizeFrame!==null)cancelAnimationFrame(promptSizeFrame);
       nameDialog?.close();
       if(poll)clearInterval(poll);
       if(statusRefreshTimer)clearTimeout(statusRefreshTimer);
@@ -604,6 +618,7 @@ function attach(node) {
     Math.max(node.size?.[0]||0,565),
     Math.max(node.size?.[1]||0,requiredHeight+12,920)
   ]);
+  schedulePromptSize();
   if(typeof ResizeObserver!=="undefined"){
     textareaObserver=new ResizeObserver(entries=>{
       for(const entry of entries){
@@ -619,13 +634,19 @@ function attach(node) {
   const prevConfigure=node.onConfigure;
   node.onConfigure=function(...args){
     const result=prevConfigure?.apply(this,args);
-    queueMicrotask(()=>panel.hydrate());
+    queueMicrotask(()=>{
+      panel.hydrate();
+      schedulePromptSize();
+    });
     return result;
   };
   const prevConnections=node.onConnectionsChange;
   node.onConnectionsChange=function(...args){
     const result=prevConnections?.apply(this,args);
-    queueMicrotask(refreshPromptSource);
+    queueMicrotask(()=>{
+      refreshPromptSource();
+      schedulePromptSize();
+    });
     return result;
   };
   const prevExecuted=node.onExecuted;

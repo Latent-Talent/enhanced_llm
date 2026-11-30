@@ -65,3 +65,57 @@ test("both preset selectors render real options and do not depend on each other"
   assert.match(source,/for\(const preset of SAMPLING_PRESETS\)/);
   assert.match(source,/select\.add\(option\)/);
 });
+
+
+test("actual enhancement and sampling renderers populate their select elements",()=>{
+  const presetMethod=between("  function renderPresets(){","  function syncSamplingPreset(){");
+  const samplingMethod=between("  function renderSamplingPresets(){",'  at("sampling-preset").onpointerdown=');
+  const createSelect=()=>({
+    groups:[],items:[],value:"",
+    replaceChildren(){this.groups=[];this.items=[];},
+    appendChild(group){this.groups.push(group);this.items.push(...group.items);},
+    add(option){this.items.push(option);},
+  });
+  const presetSelect=createSelect();
+  const samplingSelect=createSelect();
+  const fakeDefault=[
+    {id:"default:krea2",name:"Krea 2"},
+    {id:"default:h3",name:"MiniMax H3"},
+    {id:"default:moss",name:"MOSS"},
+  ];
+  const fakeSampling=[
+    {id:"faithful",name:"Faithful",description:"Low temperature"},
+    {id:"balanced",name:"Balanced",description:"Normal sampling"},
+  ];
+  const chosen=[];
+  const context={
+    node:{},DEFAULT_PRESETS:fakeDefault,
+    SAMPLING_PRESETS:fakeSampling,
+    userPresets:[{id:"user:test",name:"My Saved Preset"}],
+    get:()=>null,
+    at:id=>id==="presets"?presetSelect:samplingSelect,
+    mkOption:(name,value)=>({name,value,title:""}),
+    document:{createElement:()=>({
+      label:"",items:[],
+      appendChild(option){this.items.push(option);},
+    })},
+    selectPreset:id=>chosen.push(id),
+    syncSamplingPreset:()=>{samplingSelect.value="custom";},
+  };
+  const methods=runInNewContext(
+    "(()=>{"+presetMethod+"\n"+samplingMethod+"return {renderPresets,renderSamplingPresets};})()",
+    context
+  );
+  methods.renderPresets();
+  methods.renderSamplingPresets();
+  assert.deepEqual(
+    presetSelect.items.map(i=>i.value),
+    ["default:krea2","default:h3","default:moss","user:test"],
+  );
+  assert.deepEqual(
+    samplingSelect.items.map(i=>i.value),
+    ["custom","faithful","balanced"],
+  );
+  assert.equal(samplingSelect.value,"custom");
+  assert.deepEqual(chosen,["default:krea2"]);
+});

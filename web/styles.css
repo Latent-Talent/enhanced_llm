@@ -3,7 +3,6 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  max-width: 100%;
   min-height: 100%;
   height: auto;
   display: flex;
@@ -14,17 +13,7 @@
   color: var(--fg-color, #e6e6e6);
   font: 12px/1.35 system-ui, -apple-system, sans-serif;
 }
-.eml-panel > * { flex-shrink: 0; min-width: 0; max-width: 100%; }
-/* The canvas DOM overlay can be narrower than a restored textarea.
- * Don't let its contents increase the layout's intrinsic inline width. */
-.eml-panel textarea,
-.eml-panel select,
-.eml-panel input,
-.eml-panel details {
-  min-width: 0;
-  max-width: 100%;
-}
-.eml-panel details { width: 100%; }
+.eml-panel > * { flex-shrink: 0; min-width: 0; }
 .eml-panel textarea,
 .eml-panel input,
 .eml-panel select,
@@ -37,11 +26,9 @@
   display: block;
   flex: 0 0 auto;
   width: 100%;
-  max-width: 100%;
-  min-width: 0;
   min-height: 62px;
   padding: 9px 10px;
-  resize: vertical !important;
+  resize: vertical;
   background: var(--comfy-input-bg, #242424);
   border: 1px solid var(--border-color, #50545a);
   border-radius: 7px;

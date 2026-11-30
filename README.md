@@ -161,7 +161,3 @@ the originating enhancement batch affects this node's button.
 ### Save-name popup
 
 Clicking **Save** for a prompt set or **Save As** for an enhancement preset opens a modal popup for entering a name. The popup focuses and selects any prefilled name, supports Enter to save and Escape or Cancel to dismiss, and shows duplicate-name or storage errors inside the popup without losing the text. It replaces the old inline naming row and leaves ComfyUI node layout unchanged.
-
-### Prompt connection and text-area layout fixes
-
-When the optional **prompt** STRING input is connected, the custom Prompt label and textarea are hidden and their reserved height is removed from the node. Disconnecting restores the field and its previous textarea height. The compact-state flag is stored in workflow node properties so repeated reloads do not shrink the node again. The previous hard-coded 920px minimum node height has been removed; text inputs, selectors, and the optional Jailbreak field are constrained to the node's available width, and textareas resize vertically only. The fix does not override LiteGraph layout or native input socket positions.

@@ -169,3 +169,7 @@ Connecting a STRING source to the Prompt socket hides the local Prompt field and
 ### Preset menus and custom-panel overflow
 
 The custom panel no longer clips horizontal overflow: clipping could obstruct native enhancement-preset and LLM-sampling selectors. Width constraints remain on textareas and details sections, so those fields stay inside the node without restricting select popup rendering.
+
+### Preset initialization compatibility
+
+Enhancement Preset and LLM Sampling options populate first during panel hydration, before Prompt connection layout handling or other controls. The resize module uses a versioned import to avoid stale browser module caches, and optional controller methods cannot prevent the dropdowns from rendering. The lists remain available independently of stored user presets or the size of the node.

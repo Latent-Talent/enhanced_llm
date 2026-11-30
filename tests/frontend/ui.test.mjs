@@ -118,10 +118,10 @@ test("Save and Save As open a name popup instead of an inline name widget",()=>{
 
 
 test("connected prompt height adjustment is deferred until the DOM widget is mounted",()=>{
-  assert.match(ui,/resize\.setPromptVisible\(!connected\)/);
+  assert.match(ui,/resize\.setPromptVisible\?\.\(!connected\)/);
   assert.match(ui,/schedulePromptSize\(\)/);
   assert.match(ui,/requestAnimationFrame\(\(\)=>/);
-  assert.match(ui,/resize\.syncPromptConnection\(usesPromptInput\(node\)\)/);
+  assert.match(ui,/resize\.syncPromptConnection\?\.\(usesPromptInput\(node\)\)/);
   assert.match(ui,/cancelAnimationFrame\(promptSizeFrame\)/);
   assert.match(ui,/Math\.max\(node\.size\?\.\[1\]\|\|0,requiredHeight\+12,920\)/);
   assert.doesNotMatch(ui,/node\.arrange\s*=/);

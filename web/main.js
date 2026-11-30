@@ -3,7 +3,8 @@ import { api } from "../../scripts/api.js";
 import { MODES, nextIndex } from "./cycle.mjs";
 import { summarizeBatch, buttonLabel } from "./progress.mjs";
 import { SAMPLING_PRESETS, applySamplingPreset, matchingSamplingPreset } from "./sampling.mjs";
-import { createTextareaResizeController, HEIGHT_PROPERTY, TEXTAREA_HEIGHTS } from "./resize.mjs";
+// Versioned module URL prevents an old cached resize controller from breaking new UI initialization.
+import { createTextareaResizeController, HEIGHT_PROPERTY, TEXTAREA_HEIGHTS } from "./resize.mjs?rev=20261130-preset-bootstrap";
 import { promptInputSlots, usesPromptInput, canEnhancePrompt } from "./prompt_source.mjs";
 import { openNameDialog } from "./name_dialog.mjs";
 import { DEFAULT_PRESETS, isDefaultPreset, getPreset, validateUserPresets } from "./presets.mjs";
@@ -100,7 +101,7 @@ function attach(node) {
     // A frame later, apply only one reversible adjustment per connection.
     promptSizeFrame=requestAnimationFrame(()=>{
       promptSizeFrame=null;
-      if(!panelDestroyed)resize.syncPromptConnection(usesPromptInput(node));
+      if(!panelDestroyed)resize.syncPromptConnection?.(usesPromptInput(node));
     });
   };
   let statusRefreshTimer=null;
@@ -121,7 +122,8 @@ function attach(node) {
     // itself remains fully ComfyUI-managed below the audio inputs.
     at("prompt-source").hidden=connected;
     at("prompt").hidden=connected;
-    resize.setPromptVisible(!connected);
+    // Optional for older cached controllers: never block the preset selectors.
+    resize.setPromptVisible?.(!connected);
     node.setDirtyCanvas?.(true,true);
   }
   function restoreTextareaHeights() {
@@ -544,13 +546,17 @@ function attach(node) {
   const panel={
     updatePresets:renderPresets,
     hydrate(){
+      // Populate these two independent controls before any widget restoration,
+      // connection handling or textarea sizing can interrupt hydration.
+      renderSamplingPresets();
+      renderPresets();
       // Widgets are restored after nodeCreated when loading a workflow.
       state=parseState(get(node,"prompt_sets_json"));
       at("prompt").value=String(get(node,"prompt")||"");
       refreshPromptSource();
       at("cycle").value=String(get(node,"prompt_cycle")||"fixed");
       at("run-each").checked=Boolean(get(node,"queue_run_for_each"));
-      renderSets();renderPresets();renderSamplingPresets();
+      renderSets();
       const saved=String(get(node,"enhancement_text")||"");
       if(saved)at("instructions").value=saved;
       else selectPreset(get(node,"enhancement_preset_id")||DEFAULT_PRESETS[0].id);

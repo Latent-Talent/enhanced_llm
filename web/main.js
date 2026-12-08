@@ -9,6 +9,7 @@ import { promptInputSlots, usesPromptInput, canEnhancePrompt } from "./prompt_so
 import { openNameDialog } from "./name_dialog.mjs";
 import { createLLMSeedController, MAX_SEED } from "./llm_seed.mjs";
 import { DEFAULT_PRESETS, isDefaultPreset, getPreset, validateUserPresets } from "./presets.mjs";
+import { freshState as fresh, parseState, parseReference, restoreReference, splitState, createSnapshotWriter } from "./prompt_storage.mjs?v=1";
 
 const NODE = "LatentTalentEnhancedGenerateText";
 const PRESETS_FILE = "enhanced_llm/presets.json";
@@ -57,25 +58,6 @@ function automaticSeed() {
     return words[0];
   }
   return (Math.random() * 0x100000000) >>> 0;
-}
-const fresh=()=>({version:1,sets:[{name:"Unsaved",items:[],step:0,shuffleSeed:0}],active:0,index:0});
-function parseState(raw) {
-  try{
-    const x=typeof raw==="string"?JSON.parse(raw):raw;
-    if(!Array.isArray(x?.sets)||!x.sets.length)return fresh();
-    const sets=x.sets.slice(0,100).map(s=>({
-      name:String(s?.name||"Unsaved").slice(0,100),
-      items:(Array.isArray(s?.items)?s.items:[]).slice(0,500).map(v=>({
-        text:String(v?.text??"").slice(0,100000),
-        thinking:String(v?.thinking??"").slice(0,100000)
-      })),
-      step:Math.max(0,Math.floor(Number(s?.step)||0)),
-      shuffleSeed:(Number(s?.shuffleSeed)||0)>>>0
-    }));
-    const active=Math.max(0,Math.min(sets.length-1,Math.floor(Number(x.active)||0)));
-    const index=Math.max(0,Math.min(sets[active].items.length-1,Math.floor(Number(x.index)||0)));
-    return {version:1,sets,active,index};
-  }catch{return fresh();}
 }
 const field=(root,key)=>root.querySelector('[data-eml="'+key+'"]');
 const ownWidget=(node,key)=>node.widgets?.find(w=>w.name===key);
@@ -150,6 +132,8 @@ function attach(node) {
     '<button data-eml="remove" title="Remove selected result">×</button><button data-eml="undo">Undo</button><button data-eml="redo">Redo</button><button data-eml="clear">Clear All</button></div>',
     '<div class="eml-row eml-setting eml-set-row"><label>Prompt Set</label><button data-eml="save-set" title="Save or rename set">Save</button><button data-eml="new-set" title="New empty prompt set">+</button>',
     '<select data-eml="sets" aria-label="Prompt Set"></select><button data-eml="delete-set" title="Delete selected set">×</button></div>',
+    '<div class="eml-row eml-toolbar"><button data-eml="export-sets" title="Export all prompt sets and reasoning as JSON">Export sets</button><button data-eml="import-sets" title="Import a prompt collection backup">Import sets</button><button data-eml="retry-storage" title="Retry loading or saving the prompt collection" hidden>Retry storage</button></div>',
+    '<div class="eml-sampler-help" data-eml="storage-status" aria-live="polite" hidden></div>',
     '<div class="eml-row eml-setting eml-cycle-row"><label>Prompt Cycle</label><select data-eml="cycle" aria-label="Prompt Cycle"></select></div>',
     '<div class="eml-divider"></div>',
     '<div class="eml-row eml-setting eml-preset-row"><label>Enhancement Preset</label><button data-eml="save-preset" title="Save user preset">Save</button>',
@@ -185,14 +169,126 @@ function attach(node) {
       : "Run only upstream inputs and the connected LLM";
     button.setAttribute("aria-label",button.textContent);
   };
-  let state=parseState(get(node,"prompt_sets_json"));
+  let state=fresh(), storageReady=false, storageEpoch=0, storageError="", storageRemoved=false;
+  let pendingResults=[];
   let undo=[],redo=[],count=1,editing=false,busy=false,activeBatchId=null,poll=null;
   let submittingBatch=null;
   const seenJobs=new Set();
   const current=()=>state.sets[state.active];
   const selected=()=>current().items[state.index];
   const remember=()=>{undo.push(JSON.stringify(state));if(undo.length>60)undo.shift();redo=[];};
-  const persist=()=>set(node,"prompt_sets_json",JSON.stringify(state));
+  const storageStatus=(message)=>{
+    at("storage-status").textContent=message;
+    at("storage-status").hidden=!message;
+    at("retry-storage").hidden=!storageError;
+  };
+  const storageFields=["enhance","enhanced","prev","next","remove","clear","undo","undo1","redo",
+    "sets","save-set","new-set","delete-set","cycle","promote","export-sets"];
+  function setStorageReady(value){
+    storageReady=value;
+    for(const key of storageFields)at(key).disabled=!value;
+  }
+  async function storageRequest(path, options){
+    const response=await api.fetchApi("/enhanced_llm/prompt_collections"+path,options);
+    const body=await response.json();
+    if(!response.ok)throw Error(body?.error||"HTTP "+response.status);
+    return body;
+  }
+  const writer=createSnapshotWriter({
+    save:async payload=>(await storageRequest("",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:payload
+    })).id,
+    commit:ref=>{
+      if(storageRemoved)return;
+      // The old embedded data is cleared only after SQLite commits.
+      set(node,"prompt_sets_json",JSON.stringify(ref));
+      set(node,"enhanced_thinking","");
+      storageError="";
+    },
+    failed:error=>{
+      if(storageRemoved)return;
+      // Preserve the complete current state for manual workflow saving if
+      // persistence fails. Never replace data with a reference that is absent.
+      set(node,"prompt_sets_json",JSON.stringify(state));
+      storageError="Prompt storage failed: "+error.message+". Export a backup or retry.";
+      storageStatus(storageError);
+    },
+    changed:dirty=>{
+      if(!storageRemoved)storageStatus(dirty?(storageError||"Saving prompt collection…"):storageError);
+    }
+  });
+  const persist=()=>{
+    if(!storageReady || storageRemoved)return;
+    storageError="";
+    void writer.write(state);
+  };
+  const beforeUnload=event=>{
+    if(writer.dirty){event.preventDefault();event.returnValue="";}
+  };
+  window.addEventListener("beforeunload",beforeUnload);
+  async function hydrateStorage(){
+    const epoch=++storageEpoch;
+    const raw=get(node,"prompt_sets_json");
+    storageError="";
+    writer.reset();
+    setStorageReady(false);
+    storageStatus("Loading prompt collection…");
+    try{
+      const ref=parseReference(raw);
+      let loaded;
+      if(ref){
+        const collection=await storageRequest("/"+ref.id);
+        loaded=restoreReference(collection,ref);
+        if(storageRemoved||epoch!==storageEpoch)return;
+        writer.reset({id:ref.id,payload:JSON.stringify(splitState(loaded).collection)});
+      }else{
+        loaded=parseState(raw);
+        if(storageRemoved||epoch!==storageEpoch)return;
+      }
+      state=loaded;
+      undo=[];redo=[];
+      setStorageReady(true);
+      renderSets();
+      for(const item of pendingResults.splice(0))addResult(item);
+    }catch(error){
+      if(storageRemoved||epoch!==storageEpoch)return;
+      // Missing/corrupt references must not be overwritten with empty state.
+      storageError="Prompt collection unavailable: "+error.message;
+      storageStatus(storageError);
+      at("enhanced").value=String(get(node,"enhanced_prompt")||"");
+      at("import-sets").disabled=false;
+    }
+  }
+  at("retry-storage").onclick=()=>{
+    if(storageReady)persist();else void hydrateStorage();
+  };
+  at("export-sets").onclick=()=>{
+    if(!storageReady)return;
+    const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;a.download="enhanced-llm-prompt-sets.json";
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  at("import-sets").onclick=()=>{
+    const input=document.createElement("input");input.type="file";input.accept=".json,application/json";
+    input.onchange=async()=>{
+      try{
+        const file=input.files?.[0];if(!file)return;
+        const raw=JSON.parse(await file.text());
+        if(raw?.version!==1)throw Error("Select an exported prompt collection JSON, not a workflow reference.");
+        const imported=parseState(raw);
+        if(!window.confirm("Replace this node's current prompt collection with the imported collection?"))return;
+        ++storageEpoch;writer.reset();storageError="";
+        // Keep the import available in the workflow until durable storage
+        // succeeds, including when a missing collection is being recovered.
+        set(node,"prompt_sets_json",JSON.stringify(imported));
+        if(storageReady)remember();else{undo=[];redo=[];}
+        state=imported;setStorageReady(true);renderSets();
+        for(const item of pendingResults.splice(0))addResult(item);
+      }catch(error){storageStatus("Import failed: "+error.message);}
+    };
+    input.click();
+  };
   function renderSelection() {
     const items=current().items;
     state.index=items.length?Math.max(0,Math.min(items.length-1,state.index)):0;
@@ -203,7 +299,8 @@ function attach(node) {
     at("undo").disabled=at("undo1").disabled=undo.length===0;
     at("redo").disabled=redo.length===0;
     set(node,"enhanced_prompt",selected()?.text||"");
-    set(node,"enhanced_thinking",selected()?.thinking||"");
+    // Reasoning stays in SQLite (or legacy recovery state), not workflow widgets.
+    // The execution serializer below supplies the selected reasoning at queue time.
     persist();
   }
   function renderSets(){
@@ -215,7 +312,7 @@ function attach(node) {
   }
   function advanceCycle(){
     const set=current(),n=set.items.length,mode=get(node,"prompt_cycle")||"fixed";
-    if(!n||mode==="fixed")return;
+    if(!storageReady||!n||mode==="fixed")return;
     if(mode==="shuffle"){
       if(set.step%n===0 || !set.shuffleSeed)set.shuffleSeed=automaticSeed();
       state.index=nextIndex("shuffle",state.index,n,set.shuffleSeed,set.step);
@@ -233,6 +330,7 @@ function attach(node) {
     state=parseState(stack.pop());renderSets();
   }
   function addResult(item){
+    if(!storageReady){pendingResults.push(item);return;}
     const text=String(item?.text||"").trim();
     if(!text)return;
     const id=String(item?.job_id||"");
@@ -360,7 +458,7 @@ function attach(node) {
     nameDialog=openNameDialog({
       title:kind==="set"?"Save Prompt Set":"Save Enhancement Preset",
       description:kind==="set"
-        ?"Enter a name for this prompt set. It will be stored with the workflow."
+        ?"Enter a name for this prompt set. It will be stored in the server prompt collection."
         :"Enter a name for a new user enhancement preset.",
       initialName:kind==="set"&&current().name!=="Unsaved"?current().name:"",
       onClose:()=>{nameDialog=null;},
@@ -501,7 +599,7 @@ function attach(node) {
     refresh();
   }
   at("enhance").onclick=async()=>{
-    if(busy)return;
+    if(busy||!storageReady)return;
     if(activeBatchId){
       // Cancel only this node's enhancement jobs; never clear the global queue.
       busy=true;at("enhance").disabled=true;
@@ -536,6 +634,8 @@ function attach(node) {
     showButton(0,count,true);
     let reserved=null;
     try{
+      await writer.flush();
+      if(writer.dirty)throw Error("Save or export the prompt collection before enhancing again.");
       const snapshot=await app.graphToPrompt();
       const response=await api.fetchApi("/enhanced_llm/batch/reserve",{
         method:"POST",headers:{"Content-Type":"application/json"},
@@ -599,12 +699,11 @@ function attach(node) {
       renderSamplingPresets();
       renderPresets();
       // Widgets are restored after nodeCreated when loading a workflow.
-      state=parseState(get(node,"prompt_sets_json"));
       at("prompt").value=String(get(node,"prompt")||"");
       refreshPromptSource();
       at("cycle").value=String(get(node,"prompt_cycle")||"fixed");
       at("run-each").checked=Boolean(get(node,"queue_run_for_each"));
-      renderSets();
+      void hydrateStorage();
       // Seed controls must never prevent enhancement/sampling preset initialization.
       try{refreshLLMSeed();}catch(err){console.warn("[Enhanced LLM] Seed UI",err);}
       const saved=String(get(node,"enhancement_text")||"");
@@ -621,7 +720,8 @@ function attach(node) {
       if(Array.isArray(records))for(const item of records)addResult(item);
     },
     destroy(){
-      panelDestroyed=true;
+      panelDestroyed=true;storageRemoved=true;++storageEpoch;writer.reset();
+      window.removeEventListener("beforeunload",beforeUnload);
       if(promptSizeFrame!==null)cancelAnimationFrame(promptSizeFrame);
       nameDialog?.close();
       if(poll)clearInterval(poll);
@@ -646,6 +746,13 @@ function attach(node) {
     getHeight:()=>resize.minHeight()+116
   });
   dom.serialize=false;
+  // Keep the native widget slot stable for legacy workflows; its workflow
+  // value is cleared after migration, but execution still receives reasoning.
+  const reasoningWidget=ownWidget(node,"enhanced_thinking");
+  if(reasoningWidget)reasoningWidget.serializeValue=async()=>{
+    await writer.flush();
+    return storageReady?(selected()?.thinking||""):String(reasoningWidget.value||"");
+  };
   // Each successful native queue submission consumes one reserved job UUID.
   // The normal ComfyUI queue lifecycle updates upstream seed widgets.
   dom.beforeQueued=({isPartialExecution}={})=>{
@@ -696,6 +803,7 @@ function attach(node) {
   const prevConfigure=node.onConfigure;
   node.onConfigure=function(...args){
     const result=prevConfigure?.apply(this,args);
+    ++storageEpoch;writer.reset();setStorageReady(false);
     queueMicrotask(()=>{
       panel.hydrate();
       schedulePromptSize();

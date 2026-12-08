@@ -203,3 +203,36 @@ ComfyUI serializes the prompt (random mode), or *after* a submission
 (increment/decrement). This corrects the partial-execution behavior that
 skips native control-after-generate updates, while leaving ordinary
 pass-through workflow executions and externally connected seeds unchanged.
+
+
+## Prompt collection storage (SQLite)
+
+Prompt sets and generated reasoning are now stored in a per-user SQLite database
+at `enhanced_llm/prompt_collections.sqlite3` under ComfyUI's user-data directory.
+The existing hidden `prompt_sets_json` widget carries a version 2 content-addressed
+reference and cycling state; the selected prompt remains in the workflow. Reasoning
+is supplied to execution from the loaded collection, without storing it in the
+workflow's selected-reasoning widget.
+
+Open each old workflow once while the server is available. Embedded version 1
+collections are migrated automatically, with no truncation, and replaced by a
+reference only after SQLite acknowledges the write. Save the workflow again
+after the "Saving prompt collection…" status disappears. Unopened drafts and
+old JSON/PNG files are not rewritten automatically. On write failure, the full
+collection remains available for manual workflow saving and **Export sets**;
+use **Retry storage** after resolving the error. A missing reference is not
+silently replaced by an empty collection.
+
+**Export sets** produces a portable JSON backup (including reasoning, named
+sets and cycling state). **Import sets** restores that backup into a node,
+including recovery when a database is missing. When sharing a workflow with
+another installation, include its exported prompt collection if recipients
+need more than the selected prompt. Back up the SQLite database along with
+your workflows. Identical collections share a content hash; edits create
+immutable revisions, so duplicated workflows can evolve independently.
+Old snapshots are deliberately retained because saved workflow files and
+image metadata may still reference them. No automatic garbage collection
+is performed. A single collection is limited to 64 MiB encoded on the server
+(and the server's HTTP request limit may be lower). If saving fails, export
+the collection before closing the page.
+
